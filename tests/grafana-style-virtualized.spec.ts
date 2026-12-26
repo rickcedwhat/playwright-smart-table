@@ -635,6 +635,52 @@ test.describe('contentReady strategy (#417 content staleness)', () => {
 });
 
 test.describe('contentReady.until (#487)', () => {
+  test('awaits async false results until the readiness deadline (#551)', async ({ page }) => {
+    await page.setContent('<div id="ready-row">loading</div>');
+    const started = Date.now();
+    await Strategies.ContentReady.until(async () => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      return false;
+    }, { timeout: 250, interval: 10 })(page.locator('#ready-row'), page);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(240);
+  });
+
+  test('awaits a Promise returned by a regular function and retries false results (#551)', async ({ page }) => {
+    await page.setContent('<div id="ready-row" data-checks="0">loading</div>');
+    const row = page.locator('#ready-row');
+    await Strategies.ContentReady.until(el => new Promise(resolve => {
+      setTimeout(() => {
+        const checks = Number(el.getAttribute('data-checks')) + 1;
+        el.setAttribute('data-checks', String(checks));
+        resolve(checks >= 2);
+      }, 25);
+    }), { timeout: 1000, interval: 10 })(row, page);
+    expect(await row.getAttribute('data-checks')).toBe('2');
+  });
+
+  test('propagates an async predicate rejection (#551)', async ({ page }) => {
+    await page.setContent('<div id="ready-row">loading</div>');
+    await expect(Strategies.ContentReady.until(async () => {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      throw new Error('readiness failed');
+    }, { timeout: 1000 })(page.locator('#ready-row'), page)).rejects.toThrow('readiness failed');
+  });
+
+  test('bounds a pending native-locator predicate without polling again after timeout (#551)', async ({ page }) => {
+    await page.setContent('<div id="ready-row" data-checks="0">loading</div>');
+    const row = page.locator('#ready-row');
+    const started = Date.now();
+    await Strategies.ContentReady.until(async el => {
+      el.setAttribute('data-checks', String(Number(el.getAttribute('data-checks')) + 1));
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return false;
+    }, { timeout: 150, interval: 10 })(row, page);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(140);
+    expect(Date.now() - started).toBeLessThan(900);
+    await page.waitForTimeout(1100);
+    expect(await row.getAttribute('data-checks')).toBe('1');
+  });
+
   test('fallback treats a DOM element returned by an async predicate as truthy', async ({ page }) => {
     await page.setContent('<div id="ready-row"><span class="ready">ready</span></div>');
     const row = page.locator('#ready-row');
@@ -684,7 +730,7 @@ test.describe('contentReady.until (#487)', () => {
   });
 
   for (const fallback of [false, true]) {
-    const mode = fallback ? 'evaluate fallback' : 'native waitForFunction';
+    const mode = fallback ? 'evaluate fallback' : 'full locator';
 
     test(`${mode} waits for replacement row content and forwards arg`, async ({ page }) => {
       await page.setContent('<div id="ready-row">loading</div>');

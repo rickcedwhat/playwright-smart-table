@@ -379,6 +379,19 @@ strategies: {
 }
 ```
 
+Use `until` for an explicit readiness condition. The predicate runs in the browser and may return a value or a Promise; its resolved value is checked for truthiness. Pass test-side values through `arg` instead of closing over them.
+
+```typescript
+strategies: {
+  contentReady: Strategies.ContentReady.until(
+    (row, selector) => !row.querySelector(selector),
+    { arg: '.skeleton', timeout: 1000, interval: 50 },
+  ),
+}
+```
+
+Each check re-resolves the row with `locator.evaluate`. `interval` is the delay after a false result; checks do not overlap. The strategy resolves when the condition is truthy **or the timeout expires**; predicate errors propagate. Both timings must be positive finite milliseconds. A timeout ends the wait but cannot cancel an already-running predicate. This behavior is the same across supported Playwright versions.
+
 ---
 
 ## Cell Locator

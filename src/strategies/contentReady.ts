@@ -5,7 +5,7 @@ function isTimeout(error: unknown): boolean {
     return (error as Error | undefined)?.name === 'TimeoutError';
 }
 
-/** Playwright < 1.62 has no `locator.waitForFunction`: poll with one `evaluate` per check. */
+/** Await predicate results explicitly: native waitForFunction promise handling varies by Playwright version. */
 async function pollPredicate(row: Locator, page: Page, predicate: RowReadyPredicate<unknown>, arg: unknown, timeout: number, interval: number): Promise<void> {
     const deadline = Date.now() + timeout;
     let source = predicate.toString();
@@ -46,10 +46,10 @@ export const ContentReadyStrategies = {
      * a skeleton placeholder is gone or every cell has rendered. Resolves when `timeout` expires
      * even if the predicate never passed, like the other content-ready strategies.
      *
-     * Uses `locator.waitForFunction` (Playwright 1.62+), which re-resolves the row on each retry
-     * and polls without a round-trip per check. Older versions poll via `locator.evaluate`.
-     * `timeout` and `interval` must be positive finite milliseconds. `interval` only controls
-     * the older-version fallback; native polling is controlled by Playwright.
+     * Awaits synchronous or asynchronous results via `locator.evaluate`, re-resolving the row
+     * on each check. Predicate errors propagate. `interval` is the delay between checks;
+     * `timeout` and `interval` must be positive finite milliseconds.
+     * The timeout bounds the wait but cannot cancel an already-running predicate.
      *
      * @example
      * contentReady: Strategies.ContentReady.until(row => !row.querySelector('.skeleton'))
@@ -70,11 +70,7 @@ export const ContentReadyStrategies = {
         const arg: unknown = options.arg;
         return async (row: Locator, page: Page) => {
             try {
-                if (typeof row.waitForFunction === 'function') {
-                    await row.waitForFunction(fn, arg, { timeout });
-                } else {
-                    await pollPredicate(row, page, fn, arg, timeout, interval);
-                }
+                await pollPredicate(row, page, fn, arg, timeout, interval);
             } catch (error) {
                 if (!isTimeout(error)) throw error;
             }
