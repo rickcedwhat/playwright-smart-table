@@ -1,77 +1,68 @@
-name: Bot — Dependabot Rebase Scheduler
-
-# Watches for the age-check-rebase-after marker posted by dependabot-age-check.yml.
-# When found, enqueues an @dependabot rebase via QStash to fire at exactly that date.
+# Dependabot pull_request runs cannot read Actions secrets. Schedule from main
+# after a failed check, without executing PR code or downloading artifacts.
+name: Schedule Dependabot age retry
 
 on:
-  issue_comment:
-    types: [created]
+  workflow_run:
+    workflows: ["Dependabot npm package age (≥ 7 days)"]
+    types: [completed]
+
+permissions:
+  pull-requests: read
 
 jobs:
-  schedule-rebase:
-    name: Schedule @dependabot rebase
+  schedule:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
-    # Only fire on PR comments that contain the age-check marker
-    if: |
-      github.event.issue.pull_request != null &&
-      contains(github.event.comment.body, 'age-check-rebase-after:')
     steps:
-      - name: Parse date and enqueue
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ secrets.BOT_PAT }}
-          script: |
-            const body = context.payload.comment.body;
-            const match = body.match(/age-check-rebase-after:\s*(\d{4}-\d{2}-\d{2})/);
-            if (!match) {
-              core.info('No rebase-after date found — skipping.');
-              return;
-            }
-
-            const rebaseAfterDate = match[1];
-            const rebaseAfterMs = new Date(rebaseAfterDate).getTime();
-            const nowMs = Date.now();
-
-            if (rebaseAfterMs <= nowMs) {
-              core.info('Rebase date is in the past — skipping.');
-              return;
-            }
-
-            // Use Upstash-Not-Before (Unix timestamp in seconds) for exact timing
-            const notBefore = Math.ceil(rebaseAfterMs / 1000);
-
-            const { owner, repo } = context.repo;
-            const pr_number = context.issue.number;
-
-            const payload = JSON.stringify({
-              event_type: 'bot-dependabot-rebase',
-              client_payload: { pr_number, repo: `${owner}/${repo}` }
-            });
-
-            const DISPATCH_URL =
-              `https://api.github.com/repos/${owner}/${repo}/dispatches`;
-
-            const res = await fetch(
-              `https://qstash.upstash.io/v2/publish/${DISPATCH_URL}`,
-              {
-                method: 'POST',
-                headers: {
-                  'Authorization': `Bearer ${process.env.QSTASH_TOKEN}`,
-                  'Upstash-Not-Before': String(notBefore),
-                  'Upstash-Forward-Authorization': `Bearer ${process.env.BOT_PAT}`,
-                  'Upstash-Forward-Content-Type': 'application/json',
-                  'Content-Type': 'application/json',
-                },
-                body: payload
-              }
-            );
-
-            if (!res.ok) {
-              core.setFailed(`QStash enqueue failed: ${res.status} ${await res.text()}`);
-              return;
-            }
-
-            core.info(`@dependabot rebase scheduled for ${rebaseAfterDate} on PR #${pr_number}.`);
+      - uses: actions/github-script@v9
         env:
           QSTASH_TOKEN: ${{ secrets.QSTASH_TOKEN }}
           BOT_PAT: ${{ secrets.BOT_PAT }}
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const number = run.pull_requests[0]?.number;
+            if (!number) return;
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            if (pr.user.login !== 'dependabot[bot]' || pr.state !== 'open' ||
+                pr.head.sha !== run.head_sha || pr.head.repo?.full_name !== process.env.GITHUB_REPOSITORY) return;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo, issue_number: number,
+            });
+            const marker = comments.find(c => c.user.login === 'github-actions[bot]' &&
+              c.body?.startsWith('<!-- age-check-rebase-after:'));
+            const match = marker?.body.match(/\n<!-- age-check-head: ([a-f0-9]{40}) (\d{13}) -->/);
+            if (!match || match[1] !== run.head_sha) return;
+            const rebaseAt = Number(match[2]);
+            if (rebaseAt <= Date.now()) return;
+            const rebaseAfterISO = new Date(rebaseAt).toISOString().slice(0, 10);
+            const delaySecs = Math.ceil((rebaseAt - Date.now()) / 1000);
+            const repo = `${context.repo.owner}/${context.repo.repo}`;
+            const prNumber = pr.number;
+            const dispatchUrl = `https://api.github.com/repos/${repo}/dispatches`;
+            const qstashPayload = JSON.stringify({
+              event_type: 'bot-dependabot-rebase',
+              client_payload: { pr_number: prNumber, repo }
+            });
+            const qstashRes = await fetch(`https://qstash.upstash.io/v2/publish/${dispatchUrl}`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${process.env.QSTASH_TOKEN}`,
+                'Upstash-Delay': `${delaySecs}s`,
+                'Upstash-Deduplication-Id': `dependabot-rebase-${repo}-pr-${prNumber}`,
+                'Upstash-Forward-Authorization': `Bearer ${process.env.BOT_PAT}`,
+                'Upstash-Forward-Content-Type': 'application/json',
+                'Content-Type': 'application/json',
+              },
+              body: qstashPayload,
+            });
+            if (qstashRes.ok) {
+              core.info(`✓ Queued @dependabot rebase in ${delaySecs}s (fires ${rebaseAfterISO})`);
+            } else {
+              core.warning(`QStash enqueue failed (HTTP ${qstashRes.status}) — rebase will need to be triggered manually when soak period expires`);
+            }
