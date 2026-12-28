@@ -109,7 +109,7 @@ describe('ContentReadyStrategies', () => {
     const predicate = (el: HTMLElement | SVGElement, cls: string) => !el.querySelector(cls);
     const timeoutError = () => Object.assign(new Error('Timeout 50ms exceeded'), { name: 'TimeoutError' });
 
-    it.each([0, -1, NaN, Infinity])('rejects timeout %s instead of allowing an unbounded native wait', (timeout) => {
+    it.each([0, -1, NaN, Infinity])('rejects timeout %s instead of allowing an unbounded wait', (timeout) => {
       expect(() => ContentReadyStrategies.until(predicate, { timeout })).toThrow('timeout must be a positive finite number');
     });
 
@@ -117,14 +117,14 @@ describe('ContentReadyStrategies', () => {
       expect(() => ContentReadyStrategies.until(predicate, { interval })).toThrow('interval must be a positive finite number');
     });
 
-    it('waits via locator.waitForFunction with the arg and timeout', async () => {
-      const row = { waitForFunction: vi.fn().mockResolvedValue(undefined), evaluate: vi.fn() };
+    it('polls via evaluate even when native waitForFunction is available', async () => {
+      const row = { waitForFunction: vi.fn().mockResolvedValue(undefined), evaluate: vi.fn().mockResolvedValue(true) };
       await ContentReadyStrategies.until(predicate, { arg: '.skeleton', timeout: 300 })(row as any, {} as any);
-      expect(row.waitForFunction).toHaveBeenCalledWith(predicate, '.skeleton', { timeout: 300 });
-      expect(row.evaluate).not.toHaveBeenCalled();
+      expect(row.waitForFunction).not.toHaveBeenCalled();
+      expect(row.evaluate).toHaveBeenCalledWith(expect.any(Function), '.skeleton', { timeout: expect.any(Number) });
     });
 
-    it('falls back to polling row.evaluate when waitForFunction is missing (Playwright < 1.62)', async () => {
+    it('polls row.evaluate when waitForFunction is missing', async () => {
       const row = { evaluate: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true) };
       const page = { waitForTimeout: vi.fn().mockResolvedValue(undefined) };
       await ContentReadyStrategies.until(predicate, { arg: '.skeleton', timeout: 1000, interval: 10 })(row as any, page as any);
@@ -134,11 +134,11 @@ describe('ContentReadyStrategies', () => {
     });
 
     it('resolves when the predicate never passes before the timeout', async () => {
-      const row = { waitForFunction: vi.fn().mockRejectedValue(timeoutError()) };
+      const row = { evaluate: vi.fn().mockRejectedValue(timeoutError()) };
       await expect(ContentReadyStrategies.until(predicate, { timeout: 50 })(row as any, {} as any)).resolves.toBeUndefined();
     });
 
-    it('bounds a pending fallback evaluation and leaves no deadline timer after completion', async () => {
+    it('bounds a pending evaluation and leaves no deadline timer after completion', async () => {
       vi.useFakeTimers();
       try {
         const row = { evaluate: vi.fn().mockReturnValue(new Promise(() => {})) };
@@ -153,7 +153,7 @@ describe('ContentReadyStrategies', () => {
       }
     });
 
-    it('clears the fallback deadline timer when the predicate succeeds or throws', async () => {
+    it('clears the polling deadline timer when the predicate succeeds or throws', async () => {
       vi.useFakeTimers();
       try {
         const page = { waitForTimeout: vi.fn() };
@@ -169,7 +169,7 @@ describe('ContentReadyStrategies', () => {
     });
 
     it('rethrows errors thrown by the predicate', async () => {
-      const row = { waitForFunction: vi.fn().mockRejectedValue(new TypeError('row.children[1] is undefined')) };
+      const row = { evaluate: vi.fn().mockRejectedValue(new TypeError('row.children[1] is undefined')) };
       await expect(ContentReadyStrategies.until(predicate)(row as any, {} as any)).rejects.toThrow(TypeError);
     });
   });

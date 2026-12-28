@@ -49,11 +49,12 @@ export const LoadingStrategies = {
 
         /**
          * Checks if the row's text content matches a "Loading..." string or regex.
+         * Each check starts at index zero and leaves the caller's lastIndex untouched.
          */
         hasText: (text: string | RegExp = 'Loading...') => async (row: SmartRow): Promise<boolean> => {
             const content = await row.innerText();
             if (typeof text === 'string') return content.includes(text);
-            return text.test(content);
+            return new RegExp(text.source, text.flags).test(content);
         },
 
         /**

@@ -470,7 +470,7 @@ export type DedupeStrategy = (row: SmartRow) => string | number | Promise<string
 
 export type ContentReadyStrategy = (row: Locator, page: Page) => Promise<void>;
 
-/** Predicate for `Strategies.ContentReady.until`. Runs in the browser with the row element, so it must not close over test-side variables; pass values via `arg`. */
+/** Predicate for `Strategies.ContentReady.until`. Sync or async results are awaited and checked for truthiness. Runs in the browser with the row element, so it must not close over test-side variables; pass values via `arg`. */
 export type RowReadyPredicate<Arg = undefined> = (row: HTMLElement | SVGElement, arg: Arg) => unknown;
 
 

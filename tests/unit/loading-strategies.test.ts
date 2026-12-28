@@ -54,6 +54,32 @@ describe('LoadingStrategies.Row.hasText', () => {
         expect(await isLoading(rowWith({ text: 'Alice' }))).toBe(false);
     });
 
+    it.each([/Loading/g, /Loading/y])('checks %s independently across polls and rows', async pattern => {
+        const isLoading = LoadingStrategies.Row.hasText(pattern);
+        const first = rowWith({ text: 'Loading...' });
+        const second = rowWith({ text: 'Loading...' });
+        expect(await isLoading(first)).toBe(true);
+        expect(await isLoading(first)).toBe(true);
+        expect(await isLoading(second)).toBe(true);
+        expect(pattern.lastIndex).toBe(0);
+
+        pattern.lastIndex = 2;
+        expect(await isLoading(first)).toBe(true);
+        expect(await isLoading(rowWith({ text: 'Alice' }))).toBe(false);
+        expect(pattern.lastIndex).toBe(2);
+    });
+
+    it('preserves sticky matching with a frozen pattern shared by two strategies', async () => {
+        const pattern = /loading/iy;
+        pattern.lastIndex = 3;
+        Object.freeze(pattern);
+        const first = LoadingStrategies.Row.hasText(pattern);
+        const second = LoadingStrategies.Row.hasText(pattern);
+        expect(await first(rowWith({ text: 'Loading...' }))).toBe(true);
+        expect(await second(rowWith({ text: '   Loading...' }))).toBe(false);
+        expect(pattern.lastIndex).toBe(3);
+    });
+
     it('matches a RegExp', async () => {
         const isLoading = LoadingStrategies.Row.hasText(/^fetching/i);
         expect(await isLoading(rowWith({ text: 'Fetching row 3' }))).toBe(true);

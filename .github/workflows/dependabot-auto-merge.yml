@@ -3,7 +3,7 @@
 name: "Auto-merge Dependabot non-major updates"
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, labeled]
 
 jobs:
