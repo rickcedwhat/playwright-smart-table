@@ -45,6 +45,18 @@ try {
     await assert.rejects(probePagination(sessions, id, proposal, workflowBudgetSchema.parse({}), signal), { code: 'STALE_EVIDENCE' });
   } finally { await sessions.dispose(); }
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['dist/index.js'], env: { TMPDIR: tmpdir() }, cwd: new URL('../', import.meta.url).pathname }));
+  // Previous returns to page 2 without the original query suffix. Do not go back to page 1.
+  const middle = await call('open_session', { url: origin + '/paginated?page=1&origin=search' });
+  const middleProposal = await call('propose_config', { sessionId: middle.id });
+  const canonical = await call('probe_pagination', { sessionId: middle.id, proposal: middleProposal.proposal });
+  assert.equal(canonical.traversal.actions, 2);
+  assert.deepEqual(canonical.traversal.end.ids, ['r3', 'r4']);
+  assert.equal(canonical.traversal.end.url, origin + '/paginated?page=1');
+  assert.equal(canonical.traversal.restoration, 'failed');
+  assert.equal(canonical.status, 'partial');
+  await assert.rejects(call('probe_pagination', { sessionId: middle.id, proposal: middleProposal.proposal }), /STALE_EVIDENCE/);
+  await call('close_session', { sessionId: middle.id });
+
   const invalid = await call('open_session', { url: origin + '/invalid' });
   const invalidProposal = await call('propose_config', { sessionId: invalid.id });
   await assert.rejects(call('probe_pagination', { sessionId: invalid.id, proposal: invalidProposal.proposal }), /Session invalidated.*Missing or repeated/);

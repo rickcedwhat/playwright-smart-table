@@ -138,7 +138,9 @@ No code, callbacks, unknown strategy names or arbitrary execution fields are acc
 - `probe_pagination` accepts an explicit proposal and workflow budget. It scans forward
   from the current position, records actions/pages/start/end/termination and attempts
   reverse-button restoration in the same allowance. Restoration means matching starting
-  URL, row IDs and values. An exception after navigation without verified restoration invalidates the session. It does not claim a first-page rewind.
+  URL, row IDs and values. Reaching the starting rows at a different URL stops reverse
+  navigation and reports failed restoration. An exception after navigation without
+  verified restoration invalidates the session. The probe makes no first-page claim.
 - `validate_config` snapshots the selected root, then generates trusted source from
   JSON literals. A new outside-checkout consumer installs the prepared tarball with a
   separate frozen lockfile, offline and with lifecycle scripts disabled. It compiles
