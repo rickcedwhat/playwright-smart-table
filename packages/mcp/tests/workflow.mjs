@@ -5,9 +5,29 @@ import { createServer } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fixtureHtml } from '../dist/bench/fixtures.js';
+import { SessionManager } from '../dist/sessions.js';
+import { proposeConfig } from '../dist/structure.js';
+import { probePagination } from '../dist/probe.js';
+import { workflowBudgetSchema } from '../dist/workflow-contracts.js';
 const host = createServer((req, res) => {
   const url = new URL(req.url, 'http://local');
   res.setHeader('content-type', 'text/html');
+  if (url.pathname === '/repeated' && url.searchParams.get('page') === '2') {
+    // Page C repeats B's rows but keeps its own URL and Previous control.
+    const rows = fixtureHtml('paginated', 1).match(/<tbody>.*?<\/tbody>/s)[0];
+    return res.end(fixtureHtml('paginated', 2).replace(/<tbody>.*?<\/tbody>/s, rows));
+  }
+  if (url.pathname === '/repeated') return res.end(fixtureHtml('paginated', url.searchParams.get('page')));
+  if (url.pathname === '/cycle' || url.pathname === '/invalid') {
+    const middle = url.searchParams.get('page') === '1';
+    let html = fixtureHtml('paginated', middle ? 1 : 0);
+    if (middle && url.pathname === '/invalid') html = html.replace('data-id="r3"', '');
+    if (middle && url.pathname === '/cycle') {
+      html = html.replace("location.href='?page=2'", 'location.href=location.pathname')
+        .replaceAll('<td>', '<td>' + 'x'.repeat(900));
+    }
+    return res.end(html);
+  }
   res.end(fixtureHtml(url.pathname.slice(1), url.searchParams.get('page')) ?? '<table><thead><tr><th>Name</th></tr></thead><tbody><tr><td>No identity</td></tr></tbody></table>');
 });
 await new Promise(resolve => host.listen(0, '127.0.0.1', resolve));
@@ -22,7 +42,53 @@ async function call(name, args, options) {
   return result.structuredContent;
 }
 try {
+  const sessions = new SessionManager();
+  const signal = new AbortController().signal;
+  try {
+    const { id } = await sessions.open(origin + '/plain', 10000, signal);
+    const { proposal } = await proposeConfig(sessions, id, undefined, signal);
+    await sessions.run(id, 10000, signal, page => page.goto(origin + '/plain?other'));
+    await assert.rejects(probePagination(sessions, id, proposal, workflowBudgetSchema.parse({}), signal), { code: 'STALE_EVIDENCE' });
+  } finally { await sessions.dispose(); }
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ['dist/index.js'], env: { TMPDIR: tmpdir() }, cwd: new URL('../', import.meta.url).pathname }));
+  // Previous returns to page 2 without the original query suffix. Do not go back to page 1.
+  const middle = await call('open_session', { url: origin + '/paginated?page=1&origin=search' });
+  const middleProposal = await call('propose_config', { sessionId: middle.id });
+  const canonical = await call('probe_pagination', { sessionId: middle.id, proposal: middleProposal.proposal });
+  assert.equal(canonical.traversal.actions, 2);
+  assert.deepEqual(canonical.traversal.end.ids, ['r3', 'r4']);
+  assert.equal(canonical.traversal.end.url, origin + '/paginated?page=1');
+  assert.equal(canonical.traversal.restoration, 'failed');
+  assert.equal(canonical.status, 'partial');
+  await assert.rejects(call('probe_pagination', { sessionId: middle.id, proposal: middleProposal.proposal }), /STALE_EVIDENCE/);
+  await call('close_session', { sessionId: middle.id });
+
+  const repeated = await call('open_session', { url: origin + '/repeated' });
+  const repeatedProposal = await call('propose_config', { sessionId: repeated.id });
+  const retry = await call('probe_pagination', { sessionId: repeated.id, proposal: repeatedProposal.proposal });
+  assert.equal(retry.traversal.termination, 'ineffective-control');
+  assert.equal(retry.status, 'failed');
+  assert.equal(retry.traversal.restoration, 'restored');
+  assert.equal(retry.traversal.actions, 4);
+  assert.equal(retry.traversal.end.url, origin + '/repeated');
+  assert.deepEqual(retry.traversal.end.ids, ['r1', 'r2']);
+  await call('close_session', { sessionId: repeated.id });
+
+  const invalid = await call('open_session', { url: origin + '/invalid' });
+  const invalidProposal = await call('propose_config', { sessionId: invalid.id });
+  await assert.rejects(call('probe_pagination', { sessionId: invalid.id, proposal: invalidProposal.proposal }), /Session invalidated.*Missing or repeated/);
+  await assert.rejects(call('inspect_table', { sessionId: invalid.id }), /STALE_SESSION/);
+
+  const cycle = await call('open_session', { url: origin + '/cycle' });
+  const cycleProposal = await call('propose_config', { sessionId: cycle.id });
+  for (const tool of ['probe_pagination', 'validate_config']) {
+    const result = await call(tool, { sessionId: cycle.id, proposal: cycleProposal.proposal, budget: { maxOutputBytes: 8192 } });
+    assert.equal(result.status, 'failed');
+    assert.equal(result.traversal.termination, 'cycle');
+    assert.ok(result.records.length < 4);
+    assert.match(result.limitations.join(' '), /truncated/);
+  }
+  await call('close_session', { sessionId: cycle.id });
   assert.equal((await client.listResources()).resources.length, 3);
   const resource = await client.readResource({ uri: 'smart-table://playbooks/pagination/v1' });
   assert.match(resource.contents[0].text, /later-page/);

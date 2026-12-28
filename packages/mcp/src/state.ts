@@ -5,7 +5,7 @@ import type { Proposal } from './workflow-contracts.js';
 export async function stateFingerprint(page: Page, selector: string) {
     const root = page.locator(selector);
     if (await root.count() !== 1) throw new InspectorError('STALE_EVIDENCE', 'The proposed root is no longer unique. Reinspect and repropose.');
-    const markup = await root.evaluate(el => JSON.stringify([el.outerHTML, el.scrollTop, el.scrollLeft]));
+    const markup = await root.evaluate(el => JSON.stringify([location.href, el.outerHTML, el.scrollTop, el.scrollLeft]));
     if (Buffer.byteLength(markup) > 131072) throw new InspectorError('UNSUPPORTED_STATE', 'Root state exceeds the bounded fingerprint limit.');
     return createHash('sha256').update(markup).digest('hex');
 }
