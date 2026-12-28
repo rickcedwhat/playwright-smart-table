@@ -13,7 +13,8 @@ export async function inspectTable(sessions: SessionManager, id: string, tableSe
         const observed = await roots.evaluate((root, { maxRows, maxChars }) => {
             const elements = [root, ...Array.from(root.querySelectorAll('*')).slice(0, 2000)];
             const classes = [...new Set(elements.flatMap(el => [...el.classList]))];
-            const rows = [...root.querySelectorAll('tbody tr, [role="row"]')].filter(row => row.querySelector('td, [role="gridcell"], [role="cell"]'));
+            const cellSelector = 'td, [role="gridcell"], [role="rowheader"], [role="cell"]';
+            const rows = [...root.querySelectorAll('tbody tr, [role="row"]')].filter(row => row.querySelector(cellSelector));
             const rawHeaders = [...root.querySelectorAll('thead th, [role="columnheader"]')];
             let textTruncated = rawHeaders.length > 100;
             const headers = rawHeaders.slice(0, 100).map(el => {
@@ -21,11 +22,11 @@ export async function inspectTable(sessions: SessionManager, id: string, tableSe
                 if (text.length > 120) textTruncated = true;
                 return text.slice(0, 120);
             });
-            let layoutUnsupported = !!root.querySelector('[colspan]:not([colspan="1"]), [rowspan]:not([rowspan="1"])') || new Set(headers).size !== headers.length || headers.length === 0;
+            let layoutUnsupported = !!root.querySelector('[colspan]:not([colspan="1"]), [rowspan]:not([rowspan="1"]), [aria-colspan]:not([aria-colspan="1"]), [aria-rowspan]:not([aria-rowspan="1"])') || new Set(headers).size !== headers.length || headers.length === 0;
             const records = [];
             let chars = 0;
             for (const row of rows.slice(0, maxRows)) {
-                const cells = [...row.querySelectorAll('td, [role="gridcell"], [role="cell"]')].slice(0, 101);
+                const cells = [...row.querySelectorAll(cellSelector)].slice(0, 101);
                 if (cells.length !== headers.length) layoutUnsupported = true;
                 if (cells.some((cell, index) => ['aria-colindex', 'data-field'].some(attribute => {
                     const headerValue = rawHeaders[index]?.getAttribute(attribute) ?? null;
@@ -72,7 +73,14 @@ export async function inspectTable(sessions: SessionManager, id: string, tableSe
             preset: { ...preset, subject: 'preset', scope: 'Current mounted DOM only', status: 'hypothesis', evidenceIds: [evidence.id], limitations: ['No preset config has been executed.'], scoreMeaning: 'Weighted legacy fingerprint score, not a calibrated probability.' },
             declaredRowCount: observed.ariaRowCount,
             coverage: { scope: 'mounted-only', fullDatasetVerified: false, truncated: observed.visibleRowCount > observed.records.length || observed.elementSampleTruncated || observed.textTruncated, layoutUnsupported: observed.layoutUnsupported },
-            limitations: ['Only mounted DOM was observed; identity, pagination, readiness and completeness are unverified.', 'Record IDs are attribute candidates, not proven globally unique.', 'Column values use DOM position; no extraction config has been validated.', ...(observed.layoutUnsupported ? ['Column layout is ambiguous or inconsistent; records were withheld.'] : []), 'No config was executed.'],
+            limitations: [
+                'Only mounted DOM was observed; identity, pagination, readiness and completeness are unverified.',
+                'Record IDs are attribute candidates, not proven globally unique.',
+                ...(observed.ariaRowCount !== null ? ['Declared ARIA row counts can include header rows. Mounted records count data rows only.'] : []),
+                'Column values use DOM position; no extraction config has been validated.',
+                ...(observed.layoutUnsupported ? ['Column layout is ambiguous or inconsistent; records were withheld.'] : []),
+                'No config was executed.',
+            ],
         });
         if (Buffer.byteLength(JSON.stringify(successResult(result))) > budget.maxOutputBytes) {
             const records = result.records;

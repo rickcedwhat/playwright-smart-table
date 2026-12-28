@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mounted grid with an indexed header row</title>
+<style>[role=row]{display:flex;height:40px}</style>
+<div role="grid" class="MuiDataGrid-root" aria-colcount="2" aria-rowcount="4">
+  <div role="row" aria-rowindex="1">
+    <div role="columnheader" aria-colindex="1" data-field="name">Product Name</div>
+    <div role="columnheader" aria-colindex="2" data-field="description">Description</div>
+  </div>
+  <div role="row" data-id="1" data-rowindex="0" aria-rowindex="2">
+    <div role="rowheader" aria-colindex="1" data-field="name">Grid</div>
+    <div role="gridcell" aria-colindex="2" data-field="description">Community</div>
+  </div>
+  <div role="row" data-id="2" data-rowindex="1" aria-rowindex="3">
+    <div role="rowheader" aria-colindex="1" data-field="name">Grid Pro</div>
+    <div role="gridcell" aria-colindex="2" data-field="description">Pro</div>
+  </div>
+  <div role="row" data-id="3" data-rowindex="2" aria-rowindex="4">
+    <div role="rowheader" aria-colindex="1" data-field="name">Grid Premium</div>
+    <div role="gridcell" aria-colindex="2" data-field="description">Premium</div>
+  </div>
+</div>

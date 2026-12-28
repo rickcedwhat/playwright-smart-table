@@ -8,10 +8,11 @@ export const virtualObservationSchema = z.object({
     identity: z.enum(['candidate', 'unknown']), mounted: z.number(), visible: z.number(), declared: z.number().nullable(),
     reasons: z.array(z.string()), fullDatasetVerified: z.literal(false), limitations: z.array(z.string()),
 }).strict();
+export const gridSelectors = { header: '[role="columnheader"]', row: '[role="row"]', cell: '[role="gridcell"], [role="rowheader"]' };
 export async function gridSnapshot(page: Page, root: string, scroller = root) {
     const locator = page.locator(root);
     if (await locator.count() !== 1) throw new Error('Select exactly one top-level DOM grid. Frames and canvas need separate support.');
-    return locator.evaluate(readGrid, { header: '[role="columnheader"]', row: '[role="row"]', cell: '[role="gridcell"]', scroller });
+    return locator.evaluate(readGrid, { ...gridSelectors, scroller });
 }
 export async function inspectVirtualization(sessions: SessionManager, id: string, selector: string | undefined, signal: AbortSignal) {
     return sessions.run(id, 10000, signal, async (page, session, remaining) => {
@@ -20,9 +21,9 @@ export async function inspectVirtualization(sessions: SessionManager, id: string
         if (await roots.count() !== 1) reasons = ['Select one top-level DOM grid. Frames, shadow-root tables and canvas-only content are unsupported.'];
         else {
             const candidate = roots;
-            let result = await candidate.evaluate(readGrid, { header: '[role="columnheader"]', row: '[role="row"]', cell: '[role="gridcell"]', scroller: selector ?? '[role="grid"]' });
+            let result = await candidate.evaluate(readGrid, { ...gridSelectors, scroller: selector ?? '[role="grid"]' });
             const until = Date.now() + Math.min(1500, remaining());
-            while (!result.ready && Date.now() < until) { await page.waitForTimeout(25); result = await candidate.evaluate(readGrid, { header: '[role="columnheader"]', row: '[role="row"]', cell: '[role="gridcell"]', scroller: selector ?? '[role="grid"]' }); }
+            while (!result.ready && Date.now() < until) { await page.waitForTimeout(25); result = await candidate.evaluate(readGrid, { ...gridSelectors, scroller: selector ?? '[role="grid"]' }); }
             unready = !result.ready;
             reasons = result.issues; mounted = result.entries.length; visible = result.entries.filter(row => row.visible).length;
             declared = Number.isFinite(result.count) ? result.count : null; unknown = result.identityUnknown;
