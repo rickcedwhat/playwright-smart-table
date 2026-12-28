@@ -23,7 +23,7 @@ export function fixtureHtml(name: string, requestedPage: unknown): string | unde
 <h1>People</h1><table id="${tableId}"><thead><tr>${headers.map(header => `<th>${header}</th>`).join('')}</tr></thead><tbody>
 ${records.map(([id, name, team]) => `<tr data-id="${id}"><td>${name}</td><td>${team}</td></tr>`).join('')}
 </tbody></table>${name === 'plain' ? '' : `<output id="position">Page ${page + 1} of ${pages}</output>
-<button id="${previousId}" ${page === 0 ? 'disabled' : ''} onclick="location.href='?page=${page - 1}'">Previous</button>
+<button id="${previousId}" ${page === 0 ? 'disabled' : ''} onclick="location.href=${page === 1 ? 'location.pathname' : `'?page=${page - 1}'`}">Previous</button>
 <button id="${nextId}" ${page === pages - 1 ? 'disabled' : ''} ${next}>Next</button>`}
 </body></html>`;
 }

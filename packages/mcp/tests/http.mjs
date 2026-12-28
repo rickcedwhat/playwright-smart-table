@@ -54,7 +54,7 @@ try {
   assert.deepEqual(await ids(), ['r3', 'r4']);
   await page.goto(base + '/fixtures/paginated?page=1');
   assert.deepEqual(await ids(), ['r3', 'r4']);
-  await page.locator('#previous').click(); await page.waitForURL(/\?page=0$/);
+  await page.locator('#previous').click(); await page.waitForURL(base + '/fixtures/paginated');
   assert.deepEqual(await ids(), ['r1', 'r2']);
   await page.goto(base + '/fixtures/broken-next');
   const beforeIds = await ids(); await page.locator('#next').click();

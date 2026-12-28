@@ -46,7 +46,7 @@ try{
  await page.goto(input.url,{waitUntil:'domcontentloaded'});
  const initial=await observe(false);start=end;
  if(proposal.expectedState){
-  const raw=await page.locator(proposal.root).evaluate(el=>JSON.stringify([el.outerHTML,el.scrollTop,el.scrollLeft]));
+  const raw=await page.locator(proposal.root).evaluate(el=>JSON.stringify([location.href,el.outerHTML,el.scrollTop,el.scrollLeft]));
   if(createHash('sha256').update(raw).digest('hex')!==proposal.expectedState.fingerprint)throw new Error('state-changed');
  }
  const config=createConfig(page,async()=>{await observe(false);if(actions>=input.budget.maxActions)throw new Error('action-budget');actions++;});

@@ -1,4 +1,5 @@
-import { InspectorError, successResult, createEvidence } from './contracts.js';
+import { limitWorkflowOutput } from './workflow-output.js';
+import { InspectorError, createEvidence } from './contracts.js';
 import { SessionManager } from './sessions.js';
 import { assertProposalState } from './state.js';
 import { gridSnapshot } from './virtualization.js';
@@ -51,8 +52,7 @@ export async function probeVirtualization(sessions: SessionManager, id: string, 
             session, evidenceId: evidence.id, evidence, records: [...records.values()].slice(0, budget.maxRows), fullDatasetVerified: false,
             traversal: { start: packed(initial), end: packed(current), actions, pages, rewind: 'not-needed', restoration, termination },
             limitations: ['Forward mounted-window probe from current scroll position, not a full-dataset proof.', 'IDs/indices remain candidates; no text or slot fallback. Restoration shares the action/time budget.', ...reasons] });
-        while (Buffer.byteLength(JSON.stringify(successResult(result))) > budget.maxOutputBytes && result.records.length) { result.records.pop(); result.status = 'partial'; result.traversal.termination = 'output-budget'; }
-        if (Buffer.byteLength(JSON.stringify(successResult(result))) > budget.maxOutputBytes) throw new InspectorError('OUTPUT_BUDGET', 'Grid evidence exceeds output budget.');
+        limitWorkflowOutput(result, budget.maxOutputBytes);
         return result;
     });
 }

@@ -1,10 +1,11 @@
+import { limitWorkflowOutput } from './workflow-output.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdtemp, readFile, writeFile, rm, readdir, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SessionManager } from './sessions.js';
-import { InspectorError, successResult, urlSchema } from './contracts.js';
+import { InspectorError, urlSchema } from './contracts.js';
 import { generateConfig } from './generate.js';
 import { assertProposalState } from './state.js';
 import { gridSnapshot } from './virtualization.js';
@@ -54,8 +55,7 @@ export async function validateConfig(sessions: SessionManager, id: string, propo
                 runId: randomUUID(), sourceUrl, configExecuted: JSON.parse(await readFile(join(directory, 'result.json'), 'utf8')).configExecuted ?? true, fullDatasetVerified: false, elapsedMs: Date.now() - started,
                 library: { version: manifest.version, sha256: manifest.sha256, preparedFromCommit: manifest.preparedFromCommit, playwright: manifest.playwright, typescript: manifest.typescript },
                 limitations: ['Executed in a fresh unauthenticated consumer; the original inspection browser is unchanged.', 'Control termination is not dataset completeness. Identity candidates are checked only over visited pages.', 'No oracle was available to the consumer. Independent bench comparison is separate.'] });
-            while (Buffer.byteLength(JSON.stringify(successResult(result))) > budget.maxOutputBytes && result.records.length) { result.records.pop(); result.status = 'partial'; result.traversal.termination = 'output-budget'; }
-            if (Buffer.byteLength(JSON.stringify(successResult(result))) > budget.maxOutputBytes) throw new InspectorError('OUTPUT_BUDGET', 'Validation metadata exceeds output budget.');
+            limitWorkflowOutput(result, budget.maxOutputBytes);
             saveValidation(result);
             return result;
         } finally { await rm(directory, { recursive: true, force: true }); }

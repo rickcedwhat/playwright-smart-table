@@ -138,7 +138,7 @@ No code, callbacks, unknown strategy names or arbitrary execution fields are acc
 - `probe_pagination` accepts an explicit proposal and workflow budget. It scans forward
   from the current position, records actions/pages/start/end/termination and attempts
   reverse-button restoration in the same allowance. Restoration means matching starting
-  row IDs and values, not exact URL equality. It does not claim a first-page rewind.
+  URL, row IDs and values. An exception after navigation without verified restoration invalidates the session. It does not claim a first-page rewind.
 - `validate_config` snapshots the selected root, then generates trusted source from
   JSON literals. A new outside-checkout consumer installs the prepared tarball with a
   separate frozen lockfile, offline and with lifecycle scripts disabled. It compiles
@@ -149,7 +149,8 @@ Workflow defaults: 60000 ms, 12 action attempts, 5 forward pages, 100 returned r
 65536 encoded tool-result bytes. Limits: 100–120000 ms, 0–30 actions, 1–10 pages,
 1–1000 rows, 8192–131072 bytes. Rewind/reset/restoration share the action and time
 budgets; maxPages bounds the forward scan, not reverse navigation. Output is trimmed
-by whole records and marked partial; oversized metadata errors rather than lying.
+by whole records and marked partial unless already failed. Failed results retain their
+termination reason and report trimming in limitations. Oversized metadata errors.
 Native cancellation may prevent the client from receiving the final response. Prior
 transcript evidence remains available; hard timeouts/cancellation invalidate the
 session and terminate owned consumer process groups, then remove temporary consumers.
@@ -212,7 +213,7 @@ compiled `consumer/virtual-runner.mts`. These remain MCP modules, not library-co
 
 A strict proposal may include `virtualization: { scroller, rowHeight }`, mutually
 exclusive with button pagination. Grid proposals require `expectedState` containing
-the producing session/revision and SHA-256 of the bounded root DOM/scroll state.
+the producing session/revision and SHA-256 of the bounded page URL and root DOM/scroll state.
 Native automatic proposals also carry this binding; manual native proposals remain
 possible. At use time, a different session or changed root state rejects with
 STALE_EVIDENCE before actions. Unchanged state may be rechecked across later inspection
