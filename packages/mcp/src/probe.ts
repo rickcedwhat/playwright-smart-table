@@ -48,6 +48,7 @@ export async function probePagination(sessions: SessionManager, id: string, prop
                 if (await previous.isDisabled()) break;
                 const before = rowState(end);
                 actions++;
+                const beforeUrl = end.url;
                 await previous.click({ timeout: remaining() });
                 const deadline = Date.now() + Math.min(1000, remaining());
                 do {
@@ -55,7 +56,8 @@ export async function probePagination(sessions: SessionManager, id: string, prop
                     if (rowState(end) !== before) break;
                     await page.waitForTimeout(Math.min(25, remaining()));
                 } while (Date.now() < deadline);
-                if (rowState(end) === before) break;
+                // Let delayed rows settle first. Adjacent pages can share rows even when Previous moved.
+                if (rowState(end) === before && end.url === beforeUrl) break;
             }
             restoration = rowState(end) === startingRows && end.url === start.url ? 'restored' : 'failed';
         }

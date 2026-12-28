@@ -12,6 +12,12 @@ import { workflowBudgetSchema } from '../dist/workflow-contracts.js';
 const host = createServer((req, res) => {
   const url = new URL(req.url, 'http://local');
   res.setHeader('content-type', 'text/html');
+  if (url.pathname === '/repeated' && url.searchParams.get('page') === '2') {
+    // Page C repeats B's rows but keeps its own URL and Previous control.
+    const rows = fixtureHtml('paginated', 1).match(/<tbody>.*?<\/tbody>/s)[0];
+    return res.end(fixtureHtml('paginated', 2).replace(/<tbody>.*?<\/tbody>/s, rows));
+  }
+  if (url.pathname === '/repeated') return res.end(fixtureHtml('paginated', url.searchParams.get('page')));
   if (url.pathname === '/cycle' || url.pathname === '/invalid') {
     const middle = url.searchParams.get('page') === '1';
     let html = fixtureHtml('paginated', middle ? 1 : 0);
@@ -56,6 +62,17 @@ try {
   assert.equal(canonical.status, 'partial');
   await assert.rejects(call('probe_pagination', { sessionId: middle.id, proposal: middleProposal.proposal }), /STALE_EVIDENCE/);
   await call('close_session', { sessionId: middle.id });
+
+  const repeated = await call('open_session', { url: origin + '/repeated' });
+  const repeatedProposal = await call('propose_config', { sessionId: repeated.id });
+  const retry = await call('probe_pagination', { sessionId: repeated.id, proposal: repeatedProposal.proposal });
+  assert.equal(retry.traversal.termination, 'ineffective-control');
+  assert.equal(retry.status, 'failed');
+  assert.equal(retry.traversal.restoration, 'restored');
+  assert.equal(retry.traversal.actions, 4);
+  assert.equal(retry.traversal.end.url, origin + '/repeated');
+  assert.deepEqual(retry.traversal.end.ids, ['r1', 'r2']);
+  await call('close_session', { sessionId: repeated.id });
 
   const invalid = await call('open_session', { url: origin + '/invalid' });
   const invalidProposal = await call('propose_config', { sessionId: invalid.id });
