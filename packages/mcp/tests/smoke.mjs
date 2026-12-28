@@ -7,13 +7,15 @@ import { SessionManager } from '../dist/sessions.js';
 
 const fixture = readFileSync(new URL('./fixtures/mui-datagrid-mock.html', import.meta.url), 'utf8');
 const quickstart = readFileSync(new URL('./fixtures/mui-quickstart.html', import.meta.url), 'utf8');
+const spanAttributes = ['aria-rowspan', 'aria-colspan', 'rowspan', 'colspan'];
 const http = createServer((req, res) => {
   res.setHeader('content-type', 'text/html');
-  if (req.url === '/idless-grid') return res.end(`
+  const span = spanAttributes.find(name => req.url === '/idless-grid/' + name);
+  if (req.url === '/idless-grid' || span) return res.end(`
     <div role="grid" aria-colcount="1" aria-rowcount="1" aria-busy="false" data-revision="r1">
       <div role="columnheader" aria-colindex="1" data-field="item">Item</div>
       <div role="row" data-index="0" aria-rowindex="1" data-id="item-1">
-        <div role="gridcell" aria-colindex="1" data-field="item">Example</div>
+        <div role="rowheader" aria-colindex="1" data-field="item" ${span ? span + '="2"' : 'aria-colspan="1" aria-rowspan="1"'}>Example</div>
       </div>
     </div>`);
   if (req.url === '/quickstart') return res.end(quickstart);
@@ -52,6 +54,15 @@ try {
   assert.equal(proposal.root, tableSelector);
   assert.equal(proposal.virtualization.scroller, tableSelector);
   await call('close_session', { sessionId: idless.id });
+  for (const span of spanAttributes) {
+    const session = (await call('open_session', { url: url + '/idless-grid/' + span })).structuredContent;
+    const args = { sessionId: session.id, tableSelector };
+    assert.equal((await inspect(session.id, { tableSelector })).structuredContent.coverage.layoutUnsupported, true);
+    assert.equal((await call('inspect_virtualization', args)).structuredContent.status, 'unsupported', span);
+    const rejected = await call('propose_config', args);
+    assert.equal(JSON.parse(rejected.content[0].text).code, 'UNSUPPORTED_STRUCTURE', span);
+    await call('close_session', { sessionId: session.id });
+  }
   const mounted = (await call('open_session', { url: url + '/quickstart' })).structuredContent;
   const args = { sessionId: mounted.id, tableSelector };
   const snapshot = (await inspect(mounted.id, { tableSelector })).structuredContent;
