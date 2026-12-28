@@ -227,7 +227,13 @@ checks overlap continuity and attempts original-position restoration under the s
 allowance. It neither clicks arbitrary controls nor executes page instructions.
 Probes start at the current position; validation independently rewinds before scanning.
 
-The supported grid is its own scrolling root and exposes data-id, data-index,
+Mounted inspection includes rowheader cells alongside gridcells. An indexed
+column-header row contributes to the raw aria-rowcount and aria-rowindex offset,
+but never to mounted record IDs. A MUI data-rowindex is a position candidate only.
+An explicit unique document CSS selector can locate a grid without an ID.
+Missing readiness or revision evidence still prevents a traversal proposal.
+
+The grid supported for traversal is its own scrolling root and exposes data-id, data-index,
 aria-rowindex, header/cell data-field and aria-colindex, declared row/column counts,
 aria-busy and a dataset revision token. Indices must be consistent and columns fully
 mounted. Missing/repeated IDs mean unknown identity; no text/slot/random fallback is

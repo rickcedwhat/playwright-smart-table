@@ -63,3 +63,21 @@ See [the 2026-11-23 findings](REAL-TABLES-2026-11-23.md) for commands, observed
 compatibility gaps and the distinction between MCP evidence and fresh-browser DOM
 diagnostics. Four initial targets were rejected before config execution; no verified
 full-dataset successes or model usefulness results are claimed.
+
+### MUI quickstart follow-up, 2026-12-28 UTC
+
+After preparing and building the MCP, run
+`pnpm --dir packages/mcp trial:real --run --target=mui-quickstart`.
+The public [quickstart](https://mui.com/x/react-data-grid/quickstart/) was
+inspected over stdio with `[role="grid"]`. No metadata or IDs were injected.
+
+Both snapshots returned three mounted records with the same candidate IDs,
+Product Name values from row headers, and Description values from grid cells.
+The raw ARIA count was four including the column-header row. The earlier trial
+withheld every record and rejected the selector because the grid lacked an ID.
+
+The supplied selector now works. The proposal stopped at `READINESS_UNKNOWN`.
+The page provided neither an explicit ready signal nor a dataset revision.
+No config ran, global identity and completeness remain unverified, and model
+evaluations remain deferred. The local stdio suite replays this structure in
+`tests/fixtures/mui-quickstart.html` without a public network dependency.
