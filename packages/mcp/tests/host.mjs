@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtempSync, realpathSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -32,6 +32,13 @@ async function call(name, args) {
   return result.structuredContent;
 }
 try {
+  const bin = join(directory, 'tool-bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'), '', { mode: 0o755 });
+  const relative = JSON.parse(execFileSync(process.execPath, [launcher, '--config'], {
+    cwd: directory, env: { ...process.env, PATH: 'tool-bin' }, encoding: 'utf8',
+  }));
+  assert.ok(relative.mcpServers['smart-table-dev'].env.PATH.split(delimiter).includes(realpathSync(bin)));
   // Explicit config paths only; no login shell, repo cwd or provider credentials.
   await client.connect(new StdioClientTransport({ command: spec.command, args: spec.args, cwd: directory, env: { ...spec.env, TMPDIR: tmpdir() }, stderr: 'pipe' }));
   assert.match(client.getInstructions(), /get_investigation_guide/);

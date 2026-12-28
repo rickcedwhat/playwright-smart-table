@@ -6,8 +6,21 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { SessionManager } from '../dist/sessions.js';
 
 const fixture = readFileSync(new URL('./fixtures/mui-datagrid-mock.html', import.meta.url), 'utf8');
+const quickstart = readFileSync(new URL('./fixtures/mui-quickstart.html', import.meta.url), 'utf8');
+const spanAttributes = ['aria-rowspan', 'aria-colspan', 'rowspan', 'colspan'];
 const http = createServer((req, res) => {
   res.setHeader('content-type', 'text/html');
+  const span = spanAttributes.find(name => req.url === '/idless-grid/' + name);
+  if (req.url === '/idless-grid' || span) return res.end(`
+    <div role="grid" aria-colcount="1" aria-rowcount="1" aria-busy="false" data-revision="r1">
+      <div role="columnheader" aria-colindex="1" data-field="item">Item</div>
+      <div role="row" data-index="0" aria-rowindex="1" data-id="item-1">
+        <div role="rowheader" aria-colindex="1" data-field="item" ${span ? span + '="2"' : 'aria-colspan="1" aria-rowspan="1"'}>Example</div>
+      </div>
+    </div>`);
+  if (req.url === '/quickstart') return res.end(quickstart);
+  if (req.url === '/quickstart-missing') return res.end(quickstart.replace('data-id="2"', ''));
+  if (req.url === '/quickstart-reordered') return res.end(quickstart.replace('role="rowheader" aria-colindex="1"', 'role="rowheader" aria-colindex="2"'));
   res.end(req.url === '/spans' ? '<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td rowspan="2">a</td><td>b</td></tr><tr><td>shifted</td><td>extra</td></tr></tbody></table>' : req.url === '/reordered' ? '<table><thead><tr><th aria-colindex="1">A</th><th aria-colindex="2">B</th></tr></thead><tbody><tr><td aria-colindex="2">b</td><td aria-colindex="1">a</td></tr></tbody></table>' : req.url === '/multiple' ? '<table><tr><th>A</th></tr></table><table><tr><th>B</th></tr></table>' : req.url === '/unicode'
     ? `<table><thead><tr><th>Value</th></tr></thead><tbody>${Array.from({ length: 10 }, (_, i) => `<tr data-id="${i}"><td>${'界'.repeat(600)}</td></tr>`).join('')}</tbody></table>` : fixture);
 });
@@ -35,6 +48,49 @@ try {
   assert.equal(JSON.parse(missing.content[0].text).code, 'TIME_BUDGET');
   assert.equal(JSON.parse((await inspect(session.id)).content[0].text).code, 'STALE_SESSION');
   assert.equal((await call('close_session', { sessionId: session.id })).structuredContent.closed, false);
+  const tableSelector = '[role="grid"]';
+  const idless = (await call('open_session', { url: url + '/idless-grid' })).structuredContent;
+  const proposal = (await call('propose_config', { sessionId: idless.id, tableSelector })).structuredContent.proposal;
+  assert.equal(proposal.root, tableSelector);
+  assert.equal(proposal.virtualization.scroller, tableSelector);
+  await call('close_session', { sessionId: idless.id });
+  for (const span of spanAttributes) {
+    const session = (await call('open_session', { url: url + '/idless-grid/' + span })).structuredContent;
+    const args = { sessionId: session.id, tableSelector };
+    assert.equal((await inspect(session.id, { tableSelector })).structuredContent.coverage.layoutUnsupported, true);
+    assert.equal((await call('inspect_virtualization', args)).structuredContent.status, 'unsupported', span);
+    const rejected = await call('propose_config', args);
+    assert.equal(JSON.parse(rejected.content[0].text).code, 'UNSUPPORTED_STRUCTURE', span);
+    await call('close_session', { sessionId: session.id });
+  }
+  const mounted = (await call('open_session', { url: url + '/quickstart' })).structuredContent;
+  const args = { sessionId: mounted.id, tableSelector };
+  const snapshot = (await inspect(mounted.id, { tableSelector })).structuredContent;
+  assert.equal(snapshot.mountedRowCount, 3);
+  assert.equal(snapshot.declaredRowCount, 4);
+  assert.equal(snapshot.coverage.fullDatasetVerified, false);
+  assert.deepEqual(snapshot.records, [
+    { id: '1', values: { 'Product Name': 'Grid', Description: 'Community' } },
+    { id: '2', values: { 'Product Name': 'Grid Pro', Description: 'Pro' } },
+    { id: '3', values: { 'Product Name': 'Grid Premium', Description: 'Premium' } },
+  ]);
+  const grid = (await call('inspect_virtualization', args)).structuredContent;
+  assert.equal(grid.mounted, 3);
+  assert.equal(grid.declared, 4);
+  assert.equal(grid.identity, 'candidate');
+  assert.equal(grid.status, 'unknown');
+  assert.equal(grid.fullDatasetVerified, false);
+  assert.match(grid.reasons.join(' '), /revision/);
+  assert.match(grid.reasons.join(' '), /Readiness/);
+  assert.doesNotMatch(grid.reasons.join(' '), /inconsistent|contradictory|missing\/repeated IDs/);
+  assert.match((await call('propose_config', args)).content[0].text, /READINESS_UNKNOWN/);
+  await call('close_session', { sessionId: mounted.id });
+  const noId = (await call('open_session', { url: url + '/quickstart-missing' })).structuredContent;
+  assert.equal((await call('inspect_virtualization', { sessionId: noId.id, tableSelector })).structuredContent.identity, 'unknown');
+  await call('close_session', { sessionId: noId.id });
+  const badField = (await call('open_session', { url: url + '/quickstart-reordered' })).structuredContent;
+  assert.deepEqual((await inspect(badField.id)).structuredContent.records, []);
+  await call('close_session', { sessionId: badField.id });
   const multiple = (await call('open_session', { url: url + '/multiple' })).structuredContent;
   const ambiguous = await inspect(multiple.id);
   assert.match(ambiguous.content[0].text, /Found 2 table roots/);

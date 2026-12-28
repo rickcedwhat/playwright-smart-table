@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { InspectorError, createEvidence } from './contracts.js';
 import { proposalResultSchema, type Proposal } from './workflow-contracts.js';
-import { gridSnapshot } from './virtualization.js';
+import { gridSnapshot, gridSelectors } from './virtualization.js';
 import { stateFingerprint } from './state.js';
 import { generateConfig } from './generate.js';
 import { SessionManager } from './sessions.js';
@@ -38,14 +38,24 @@ export async function proposeConfig(sessions: SessionManager, id: string, select
         let proposal: Proposal;
         const roots = page.locator(selector ?? 'table, [role="grid"], [role="table"]');
         if (await roots.count() === 1 && await roots.getAttribute('role') === 'grid') {
-            const rootId = await roots.getAttribute('id');
-            if (!rootId) throw new InspectorError('UNSUPPORTED_STRUCTURE', 'Grid requires a unique root ID.');
-            const root = await roots.evaluate(el => '#' + CSS.escape(el.id));
+            // The consumer also uses document.querySelector, so a unique Playwright
+            // locator alone is insufficient. Check that CSS resolves to the same node.
+            const root = await roots.evaluate((el, supplied) => {
+                const unique = (css: string) => {
+                    const matches = document.querySelectorAll(css);
+                    return matches.length === 1 && matches[0] === el;
+                };
+                const id = el.id && '#' + CSS.escape(el.id);
+                if (id && unique(id)) return id;
+                try { return supplied && unique(supplied) ? supplied : null; }
+                catch { return null; }
+            }, selector);
+            if (!root) throw new InspectorError('UNSUPPORTED_STRUCTURE', 'Supply a unique CSS selector for the grid root.');
             await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('aria-busy') === 'false', root, { timeout: 2000 }).catch(() => { throw new InspectorError('READINESS_UNKNOWN', 'Grid did not establish readiness.'); });
             const observed = await gridSnapshot(page, root);
             if (observed.identityUnknown) throw new InspectorError('IDENTITY_UNKNOWN', 'Missing or repeated ID candidates. Do not dedupe by text or mounted slots.');
             if (observed.issues.length || !observed.ready) throw new InspectorError('UNSUPPORTED_STRUCTURE', observed.issues.join(' ') || 'Grid readiness is unverified.');
-            proposal = { root, header: '[role="columnheader"]', row: '[role="row"]', cell: '[role="gridcell"]', idAttribute: 'data-id', virtualization: { scroller: root, rowHeight: observed.rowHeight } };
+            proposal = { root, ...gridSelectors, idAttribute: 'data-id', virtualization: { scroller: root, rowHeight: observed.rowHeight } };
         } else proposal = await describeStructure(page, selector);
         proposal.expectedState = { sessionId: session.id, revision: session.revision, fingerprint: await stateFingerprint(page, proposal.root) };
         const evidence = createEvidence(session, page.url());

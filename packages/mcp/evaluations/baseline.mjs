@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { runAdapter } from './adapter.mjs';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -29,18 +29,6 @@ const fixtureServer = createServer((req, res) => { const url = new URL(req.url, 
 await new Promise(resolve => fixtureServer.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${fixtureServer.address().port}`;
 const summaries = [];
-async function adapter(context, remaining) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: outputDirectory, stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '', stderr = '', tooLarge = false;
-    const timer = setTimeout(() => child.kill('SIGKILL'), remaining);
-    child.stdout.on('data', value => { stdout += value; if (stdout.length > 65536) { tooLarge = true; child.kill('SIGKILL'); } });
-    child.stderr.on('data', value => { stderr = (stderr + value).slice(-2000); });
-    child.once('error', error => { clearTimeout(timer); reject(error); });
-    child.once('close', code => { clearTimeout(timer); try { if (tooLarge || code !== 0) throw new Error(`Adapter failed (${code}): ${stderr}`); resolve(JSON.parse(stdout)); } catch (error) { reject(error); } });
-    child.stdin.on('error', () => undefined); child.stdin.end(JSON.stringify(context));
-  });
-}
 try {
   for (const scenario of scenarios) for (const guidance of [false, true]) for (let repeat = 1; repeat <= repeats; repeat++) {
     const started = Date.now();
@@ -63,7 +51,7 @@ try {
       messages.push({ role: 'user', content: `Investigate ${taskUrl}. Produce a working config and test initialization, representative queries and traversal. Report useful limits when the table does not work. Shared budget: ${JSON.stringify(limits)}` });
       let validation;
       while (artifact.toolCalls < limits.calls && Date.now() - started < limits.timeoutMs) {
-        const response = await adapter({ protocolVersion: 1, model, settings, messages, tools }, limits.timeoutMs - (Date.now() - started));
+        const response = await runAdapter(command, args, outputDirectory, { protocolVersion: 1, model, settings, messages, tools }, limits.timeoutMs - (Date.now() - started));
         if (response.usage) artifact.usages.push(response.usage);
         const action = response.action;
         transcript.push({ modelAction: action });
