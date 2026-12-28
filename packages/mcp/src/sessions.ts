@@ -15,7 +15,7 @@ export class SessionManager {
     constructor(private ttlMs = 300000, private maxSessions = 3) {
         this.timer = setInterval(() => {
             for (const [id, session] of this.sessions) {
-                if (!session.busy && Date.now() >= Date.parse(session.info.expiresAt)) void this.close(id);
+                if (!session.busy && Date.now() >= Date.parse(session.info.expiresAt)) void this.close(id).catch(() => undefined);
             }
         }, Math.min(ttlMs, 10000));
         this.timer.unref();
@@ -29,7 +29,7 @@ export class SessionManager {
         this.openingControllers.add(shutdown);
         const deadline = AbortSignal.timeout(timeoutMs);
         const combined = AbortSignal.any([signal, deadline, shutdown.signal]);
-        const close = () => { void browser?.close(); };
+        const close = () => { void browser?.close().catch(() => undefined); };
         combined.addEventListener('abort', close, { once: true });
         const end = Date.now() + timeoutMs;
         try {
@@ -46,7 +46,7 @@ export class SessionManager {
             this.sessions.set(info.id, { info, browser, page, busy: false, lifetime: new AbortController() });
             return { ...info };
         } catch (error) {
-            await browser?.close();
+            await browser?.close().catch(() => undefined);
             throw combined.aborted || Date.now() >= end ? new InspectorError(deadline.aborted || Date.now() >= end ? 'TIME_BUDGET' : 'CANCELLED', 'Session opening cancelled or time budget exhausted.') : error;
         } finally {
             combined.removeEventListener('abort', close);
@@ -57,7 +57,7 @@ export class SessionManager {
     async run<T>(id: string, timeoutMs: number, signal: AbortSignal, operation: (page: Page, info: SessionInfo, remaining: () => number, operationSignal: AbortSignal) => Promise<T>): Promise<T> {
         const session = this.sessions.get(id);
         if (!session || Date.now() >= Date.parse(session.info.expiresAt)) {
-            await this.close(id);
+            await this.close(id).catch(() => undefined);
             throw new InspectorError('STALE_SESSION', 'Browser session is closed, expired, or belongs to another MCP connection. Open a new session.');
         }
         if (session.busy) throw new InspectorError('SESSION_BUSY', 'A browser session allows one operation at a time.');
@@ -66,7 +66,7 @@ export class SessionManager {
         session.info.expiresAt = new Date(Date.now() + this.ttlMs).toISOString();
         const deadline = AbortSignal.timeout(timeoutMs);
         const combined = AbortSignal.any([signal, deadline, session.lifetime.signal]);
-        const close = () => { void this.close(id); };
+        const close = () => { void this.close(id).catch(() => undefined); };
         combined.addEventListener('abort', close, { once: true });
         const end = Date.now() + timeoutMs;
         try {
@@ -77,7 +77,7 @@ export class SessionManager {
             return result;
         } catch (error) {
             if (combined.aborted || Date.now() >= end) {
-                await this.close(id);
+                await this.close(id).catch(() => undefined);
                 await Promise.allSettled([...this.closing.values()]);
                 throw new InspectorError(deadline.aborted || Date.now() >= end ? 'TIME_BUDGET' : 'CANCELLED', 'Inspection cancelled or time budget exhausted; browser session was invalidated.');
             }

@@ -61,6 +61,8 @@ export async function checkInspectorUI({ screenshots } = {}) {
     const hold = new Promise(resolve => { release = resolve; }), begun = new Promise(resolve => { started = resolve; });
     await page.route('**/bench/evaluate', async route => { started(); await hold; await route.continue(); });
     await click('Compare snapshot with fixture'); await begun; await inspect('paginated');
+    await tab('Scorer lab');
+    assert.ok(await page.getByRole('button', { name: 'Compare snapshot with fixture', exact: true }).isEnabled());
     const oldResponse = page.waitForResponse(response => response.url().endsWith('/bench/evaluate')); release(); await oldResponse; await page.waitForTimeout(100);
     await tab('Scorer lab'); assert.equal(await field('Fixture evaluation').count(), 0);
     await page.unroute('**/bench/evaluate');

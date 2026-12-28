@@ -63,7 +63,7 @@ export default function App() {
   const runVersion = useRef(0);
   const running = !!busy;
   const sessionCurrent = !!session && requestedUrl.current === url;
-  function clearLab() { labVersion.current++; setEvaluation(undefined); }
+  function clearLab() { labVersion.current++; setLabBusy(false); setEvaluation(undefined); }
   function clearValidation() { runVersion.current++; setValidation(undefined); setTrusted(undefined); }
   function resetResults() {
     clearValidation(); clearLab(); setObservation(undefined); setVirtualObservation(undefined);
@@ -133,7 +133,7 @@ export default function App() {
       if (!response.ok) throw new Error(value.error);
       if (version === labVersion.current) setEvaluation(value);
     } catch (e) { if (version === labVersion.current) setError({ step: 'lab', message: String(e) }); }
-    finally { setLabBusy(false); }
+    finally { if (version === labVersion.current) setLabBusy(false); }
   }
   async function workflow(name: Operation) {
     if (!owned.current || !sessionCurrent || running) return;

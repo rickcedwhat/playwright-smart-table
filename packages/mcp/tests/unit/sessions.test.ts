@@ -31,3 +31,17 @@ it('rejects synchronous work that passes its deadline before the timer fires', a
         await expect(manager.run(session.id, 1000, signal(), async () => true)).rejects.toMatchObject({ code: 'STALE_SESSION' });
     } finally { await manager.dispose(); }
 });
+
+it('keeps cancellation and invalidation when browser cleanup rejects', async () => {
+    const manager = new SessionManager();
+    const controller = new AbortController();
+    fake.close = async () => { throw new Error('browser disconnected'); };
+    try {
+        const session = await manager.open('http://localhost/table', 1000, signal());
+        await expect(manager.run(session.id, 1000, controller.signal, async () => {
+            controller.abort();
+        })).rejects.toMatchObject({ code: 'CANCELLED' });
+        await expect(manager.run(session.id, 1000, signal(), async () => true))
+            .rejects.toMatchObject({ code: 'STALE_SESSION' });
+    } finally { fake.close = () => Promise.resolve(); await manager.dispose(); }
+});
